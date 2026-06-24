@@ -61,6 +61,7 @@ class RedisBridge:
         self.goal_event = threading.Event()
         self.goal_lock = threading.Lock()
         self.goal_point = None
+        self.start_car = True  # whether to start the car controller (can be disabled for testing)
         # subscribe both legacy and protocol goal topics
         rospy.Subscriber('/car/detect_target/point', Float32MultiArray, self._goal_point_cb)
 
@@ -92,6 +93,9 @@ class RedisBridge:
             self.odom['y'] = msg.pose.pose.position.y
             self.odom['vx'] = msg.twist.twist.linear.x
             self.odom['vy'] = msg.twist.twist.linear.y
+            if self.start_car:
+                self.base = [self.odom['x'], self.odom['y']]
+                self.start_car = False
 
     def _goal_point_cb(self, msg: Float32MultiArray):
         # accept points from vision/sensor modules; dedupe and store up to 5
@@ -575,7 +579,7 @@ class RedisBridge:
                     except Exception:
                         base = None
             if base is None:
-                base = (0.0, 0.0)
+                base = self.base
             try:
                 self.controller.set_goal_pose((base[0], base[1]), final_yaw=None)
             except Exception as e:

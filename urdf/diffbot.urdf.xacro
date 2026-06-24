@@ -174,6 +174,7 @@
   <!-- ========== 差速驱动插件 ========== -->
   <gazebo>
     <plugin name="diff_drive_controller" filename="libgazebo_ros_diff_drive.so">
+      <robotNamespace>/</robotNamespace> 
       <rosDebugLevel>Info</rosDebugLevel>
       <updateRate>30</updateRate>
       <leftJoint>left_wheel_joint</leftJoint>
