@@ -1,0 +1,192 @@
+{
+  "version": "1.2",
+  "description": "无人车 Redis 交互协议说明",
+  "task_tracking": "Agent端每个工具函数自动生成8位hex的task_id，随命令一起发布到car:commands。Car端执行完毕后应将task_id原样返回至car:task_result通道，Agent端通过asyncio.Future+timeout等待该结果。默认超时1000秒，超时不重试。",
+  "streaming": "CLI使用Runner.run_streamed()实现流式输出，工具调用和结果实时逐行显示。Gradio面板收集所有流式chunk后整体返回。",
+  "coordinate_system": "局部平面坐标系（相对起点），x=东, y=北，heading=航向（度）；高度信息一般不使用。",
+  "channels": {
+    "car:commands": {
+      "direction": "发布",
+      "sender": "Agent → Car",
+      "description": "Agent发布无人车控制指令，Car端消费执行",
+      "schema": {
+        "action_type": "string (枚举值: 见下方 action_types)",
+        "params": "object (根据 action_type 不同而不同)",
+        "task_id": "string (可选，Agent端自动生成的8位hex ID，用于跟踪命令执行结果，Car端应在task_result中原样返回)"
+      },
+      "examples": [
+        {
+          "action_type": "set_velocity",
+          "params": { "linear": 1.0, "angular": 0.0 },
+          "task_id": "a1b2c3d4"
+        },
+        {
+          "action_type": "point_move",
+          "params": { "coordinate_type": 1, "coordinate": [10.0, 20.0, 90.0] },
+          "task_id": "e5f6g7h8"
+        },
+        {
+          "action_type": "fixed_circle",
+          "params": { "coordinate_type": 1, "point": [0.0, 0.0], "radius": 3.0 },
+          "task_id": "i9j0k1l2"
+        },
+        {
+          "action_type": "task_result",
+          "params": {
+            "task_id": "task_123",
+            "action_type": "point_move",
+            "success": true,
+            "message": "到达目标点",
+            "timestamp": "2026-06-19T14:30:00"
+          },
+          "task_id": "task_123"
+        }
+      ]
+    },
+    "car:status": {
+      "direction": "订阅",
+      "sender": "Car → Agent",
+      "description": "Car端实时上报当前状态，Agent订阅后更新状态机。Agent端状态机为纯反馈驱动，不自行管理状态转换",
+      "schema": {
+        "state": "string (CarState枚举值: PARKED/DRIVING/TURNING/SEARCHING/RETURNING/PAUSED/EMERGENCY)",
+        "position": "[float, float] (平面坐标数组 [x东, y北]，单位米)",
+        "heading": "float (航向角，度)",
+        "velocity": "[float, float] (速度数组 [vx, vy]，单位m/s)",
+        "is_moving": "boolean (是否在移动)",
+        "is_parked": "boolean (是否已停靠)",
+        "is_turning": "boolean (是否在转向)"
+      },
+      "notes": "position 和 velocity 使用数组格式 [x, y] 或 [vx, vy]，非JSON对象格式 {x, y}",
+      "examples": [
+        {
+          "state": "PARKED",
+          "position": [0.0, 0.0],
+          "heading": 45.0,
+          "velocity": [0.0, 0.0],
+          "is_moving": false,
+          "is_parked": true,
+          "is_turning": false
+        },
+        {
+          "state": "DRIVING",
+          "position": [3.2, 4.1],
+          "heading": 90.0,
+          "velocity": [1.0, 0.0],
+          "is_moving": true,
+          "is_parked": false,
+          "is_turning": false
+        }
+      ]
+    },
+    "car:task_result": {
+      "direction": "订阅",
+      "sender": "Car → Agent",
+      "description": "Car端任务执行完毕后的结果反馈",
+      "schema": {
+        "task_id": "string (任务ID)",
+        "action_type": "string (执行的action类型)",
+        "success": "boolean (是否成功)",
+        "message": "string (可选，结果描述)",
+        "timestamp": "string (可选，ISO 8601时间戳)"
+      },
+      "examples": [
+        {
+          "task_id": "task_001",
+          "action_type": "set_velocity",
+          "success": true,
+          "message": "速度设置成功",
+          "timestamp": "2026-06-19T14:30:00"
+        },
+        {
+          "task_id": "task_002",
+          "action_type": "point_move",
+          "success": false,
+          "message": "移动失败：路径阻塞",
+          "timestamp": "2026-06-19T14:31:00"
+        }
+      ]
+    }
+  },
+  "action_types": {
+    "set_velocity": {
+      "description": "设置线速度和/或角速度（直接控制）",
+      "params": {
+        "linear": { "type": "float", "required": true, "description": "前向线速度(m/s)，正值前进，负值后退" },
+        "angular": { "type": "float", "required": false, "default": 0.0, "description": "角速度(度/s)，默认0" }
+      }
+    },
+    "move": {
+      "description": "向指定方向移动指定距离。relative=False时orientation为绝对方向角度(0=北/90=东/180=南/270=西)。relative=True时orientation相对车头朝向(0=前方/90=右侧/180=后方/270=左侧)，Agent内部用heading自动转换。",
+      "params": {
+        "orientation": { "type": "float", "required": true, "description": "方向角度(度)。relative=False时0=北/90=东/180=南/270=西；relative=True时0=车头/90=车头右侧/180=后方/270=左侧" },
+        "distance": { "type": "float", "required": true, "description": "移动距离(米)" },
+        "relative": { "type": "bool", "required": false, "default": false, "description": "False=绝对方向(东西南北)，True=相对车头朝向(前后左右)" }
+      }
+    },
+    "point_move": {
+      "description": "移动到指定地点并可指定期望航向。内部自动补全未填入的坐标（取当前值）。",
+      "params": {
+        "coordinate_type": { "type": "int", "required": false, "default": 1 },
+        "coordinate": { "type": "[float,float,float]", "required": true, "description": "目标坐标 [x, y, heading]，heading 单位：度" }
+      }
+    },
+    "fixed_circle": {
+      "description": "以指定点为中心持续绕圈（用于巡检/搜索）。持续执行，不会自动完成，不会收到task_result。需用stop_action停止。",
+      "params": {
+        "coordinate_type": { "type": "int", "required": false, "default": 1 },
+        "point": { "type": "[float,float]", "required": true, "description": "盘旋中心 [x, y]" },
+        "radius": { "type": "float", "required": false, "default": 2.0, "min": 0.5, "max": 50.0, "description": "盘旋半径(米)，默认2" }
+      }
+    },
+    "rotate": {
+      "description": "原地旋转/转向到指定航向",
+      "params": {
+        "direction": { "type": "float", "required": false, "default": 1.0, "enum": [1.0, -1.0], "description": "旋转方向，1=顺时针(右转)，-1=逆时针(左转)" },
+        "angle": { "type": "float", "required": false, "description": "旋转角度（度），若提供则按角度旋转" }
+      }
+    },
+    "target_searching": {
+      "description": "开始搜索指定目标（结合传感器/视觉模块）。与移动等任务并行执行，不打断其他命令。两段返回：第一段'waiting for detection'，第二段检测结果（成功则附带坐标）。",
+      "params": {
+        "description": { "type": "string", "required": true, "description": "搜索目标的描述文字" }
+      },
+      "notes": "【并行任务】不打断其他命令。坐标自动保存最多5个(<0.2m去重)。第一段task_result的message='waiting for detection'，第二段message格式为'tx, ty, tz'。"
+    },
+    "return_to_base": {
+      "description": "返回起点或基站。无人车自动返回预设起点。",
+      "params": {}
+    },
+    "stop_action": {
+      "description": "停止当前所有动作并刹停车辆。任何状态均可执行。",
+      "params": {}
+    },
+    "task_result": {
+      "description": "任务执行结果反馈",
+      "params": {
+        "task_id": { "type": "string", "required": true, "description": "任务ID" },
+        "action_type": { "type": "string", "required": true, "description": "执行的action类型" },
+        "success": { "type": "boolean", "required": true, "description": "是否成功" },
+        "message": { "type": "string", "required": false, "description": "结果描述" },
+        "timestamp": { "type": "string", "required": false, "description": "ISO 8601时间戳" }
+      }
+    }
+  },
+  "state_machine": {
+    "description": "Agent端状态机采用纯反馈驱动模式（feedback-only），不自行管理状态转换。所有状态更新均来自 car:status 通道的实时上报。Agent端仅通过 can_execute() 做前置检查（如 PARKED 状态禁止驱动命令），实际状态转换由Car端控制。",
+    "states": [
+      "PARKED", "DRIVING", "TURNING", "SEARCHING",
+      "RETURNING", "PAUSED", "EMERGENCY"
+    ],
+    "can_execute_preconditions": {
+      "set_velocity": "仅在非 PARKED 且非 EMERGENCY 状态可执行",
+      "point_move/move/fixed_circle/rotate/target_searching": "需要非 PARKED 且非 EMERGENCY 状态",
+      "return_to_base": "需要非 PARKED 且非 EMERGENCY 状态",
+      "stop_action": "任何状态均可执行，用于紧急或立即停止"
+    }
+  },
+  "config_channels_default": {
+    "commands": "car:commands",
+    "status": "car:status",
+    "task_result": "car:task_result"
+  }
+}

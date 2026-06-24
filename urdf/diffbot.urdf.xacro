@@ -1,0 +1,222 @@
+<?xml version="1.0"?>
+<robot name="diffbot" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ========== 尺寸参数 ========== -->
+  <xacro:property name="chassis_len"  value="0.30"/>
+  <xacro:property name="chassis_wid"  value="0.20"/>
+  <xacro:property name="chassis_hgt"  value="0.06"/>
+  <xacro:property name="chassis_mass" value="2.0"/>
+
+  <xacro:property name="wheel_radius" value="0.05"/>
+  <xacro:property name="wheel_width"  value="0.04"/>  <!-- 圆柱体长度（沿Y轴） -->
+  <xacro:property name="wheel_mass"   value="0.5"/>
+  <xacro:property name="wheel_sep"    value="0.24"/>  <!-- 两轮中心间距（Y方向） -->
+
+  <xacro:property name="caster_r"     value="0.025"/>
+  <xacro:property name="caster_mass"  value="0.15"/>
+
+  <!-- 后轮X位置（靠近底盘后端） -->
+  <xacro:property name="rear_wheel_x" value="${-chassis_len/2 + 0.04}"/>
+  <!-- 万向轮X位置（底盘中心略前） -->
+  <xacro:property name="caster_x"     value="0.05"/>
+
+  <!-- ========== 颜色 ========== -->
+  <material name="chassis_clr"><color rgba="0.2 0.6 0.85 1"/></material>
+  <material name="wheel_clr">  <color rgba="0.15 0.15 0.15 1"/></material>
+  <material name="caster_clr"> <color rgba="0.3 0.3 0.3 1"/></material>
+
+  <!-- ========== base_link（地面原点） ========== -->
+  <link name="base_link"/>
+
+  <!-- ========== 底盘 chassis ========== -->
+  <link name="chassis">
+    <visual>
+      <origin xyz="0 0 0.06" rpy="0 0 0"/>
+      <geometry><box size="${chassis_len} ${chassis_wid} ${chassis_hgt}"/></geometry>
+      <material name="chassis_clr"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${chassis_hgt/2 + 0.01}" rpy="0 0 0"/>
+      <geometry><box size="${chassis_len} ${chassis_wid} ${chassis_hgt}"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="${chassis_mass}"/>
+      <origin xyz="0 0 ${chassis_hgt/2}" rpy="0 0 0"/>
+      <!-- 使用乘法代替 ^2 -->
+      <xacro:property name="i_xx" value="${(chassis_mass/12.0)*(chassis_wid*chassis_wid + chassis_hgt*chassis_hgt)}"/>
+      <xacro:property name="i_yy" value="${(chassis_mass/12.0)*(chassis_len*chassis_len + chassis_hgt*chassis_hgt)}"/>
+      <xacro:property name="i_zz" value="${(chassis_mass/12.0)*(chassis_len*chassis_len + chassis_wid*chassis_wid)}"/>
+      <inertia ixx="${i_xx}" ixy="0" ixz="0"
+               iyy="${i_yy}" iyz="0"
+               izz="${i_zz}"/>
+    </inertial>
+  </link>
+
+  <!-- 固定连接：底盘底部在 base_link 原点 -->
+  <joint name="chassis_joint" type="fixed">
+    <parent link="base_link"/>
+    <child  link="chassis"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== 驱动轮宏 ========== -->
+  <xacro:macro name="drive_wheel" params="name side sign">
+      <link name="${name}_wheel">
+        <!-- ★ 关键：在几何中旋转圆柱体，使其轴线指向 Y 轴 -->
+        <visual>
+          <origin xyz="0 0 0" rpy="1.5707 0 0"/>   <!-- 绕X轴旋转90° -->
+          <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+          <material name="wheel_clr"/>
+        </visual>
+        <collision>
+          <origin xyz="0 0 0" rpy="1.5707 0 0"/>
+          <geometry><cylinder radius="${wheel_radius}" length="${wheel_width}"/></geometry>
+        </collision>
+        <inertial>
+          <mass value="${wheel_mass}"/>
+          <origin xyz="0 0 0" rpy="0 0 0"/>
+          <!-- ★ 修正惯性矩：轴线沿Y，Iyy = 0.5*M*R^2，Ixx=Izz = (1/12)*M*(3R^2+L^2) -->
+          <xacro:property name="w_m" value="${wheel_mass}"/>
+          <xacro:property name="w_r" value="${wheel_radius}"/>
+          <xacro:property name="w_l" value="${wheel_width}"/>
+          <inertia ixx="${(w_m/12.0)*(3*w_r*w_r + w_l*w_l)}" ixy="0" ixz="0"
+                  iyy="${(w_m/2.0)*w_r*w_r}" iyz="0"
+                  izz="${(w_m/12.0)*(3*w_r*w_r + w_l*w_l)}"/>
+        </inertial>
+      </link>
+
+      <!-- ★ 关节：不再旋转几何，只设置位置和旋转轴 -->
+      <joint name="${name}_wheel_joint" type="continuous">
+        <parent link="chassis"/>
+        <child  link="${name}_wheel"/>
+        <origin xyz="${rear_wheel_x} ${sign*wheel_sep/2} ${wheel_radius}" rpy="0 0 0"/>
+        <axis xyz="0 1 0"/>   <!-- 绕Y轴旋转（左右方向） -->
+      </joint>
+
+      <gazebo reference="${name}_wheel">
+        <mu1>1.0</mu1><mu2>1.0</mu2>
+        <kp>1e6</kp><kd>100</kd>
+        <material>Gazebo/FlatBlack</material>
+      </gazebo>
+  </xacro:macro>
+
+  <xacro:drive_wheel name="left"  side="left"  sign=" 1"/>
+  <xacro:drive_wheel name="right" side="right" sign="-1"/>
+
+  <!-- ========== 万向轮 ========== -->
+  <link name="caster_wheel">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><sphere radius="${caster_r}"/></geometry>
+      <material name="caster_clr"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><sphere radius="${caster_r}"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="${caster_mass}"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <inertia ixx="0.0001" ixy="0" ixz="0"
+               iyy="0.0001" iyz="0"
+               izz="0.0001"/>
+    </inertial>
+  </link>
+
+  <!-- 万向轮位于底盘底部中心略前，球心在z=caster_r（球底贴地） -->
+  <joint name="caster_joint" type="fixed">
+    <parent link="chassis"/>
+    <child  link="caster_wheel"/>
+    <origin xyz="${caster_x} 0 ${caster_r}" rpy="0 0 0"/>
+  </joint>
+
+  <gazebo reference="caster_wheel">
+    <mu1>0.0</mu1><mu2>0.0</mu2>
+    <material>Gazebo/Grey</material>
+  </gazebo>
+
+  <!-- ========== 前视摄像头 ========== -->
+  <xacro:property name="cam_x" value="${chassis_len/2 - 0.02}"/>
+  <xacro:property name="cam_z" value="${chassis_hgt + 0.04}"/>
+  <xacro:property name="cam_pitch" value="${-5 * 3.14159/180}"/>
+
+  <link name="camera_link">
+    <visual>
+      <geometry><box size="0.02 0.03 0.02"/></geometry>
+      <material name="chassis_clr"/>
+    </visual>
+    <collision>
+      <geometry><box size="0.02 0.03 0.02"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="0.05"/>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <inertia ixx="1e-6" ixy="0" ixz="0"
+               iyy="1e-6" iyz="0"
+               izz="1e-6"/>
+    </inertial>
+  </link>
+
+  <joint name="camera_joint" type="fixed">
+    <parent link="chassis"/>
+    <child  link="camera_link"/>
+    <origin xyz="${cam_x} 0 ${cam_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ========== Gazebo 通用设置 ========== -->
+  <gazebo reference="base_link">
+    <turnGravityOff>false</turnGravityOff>
+  </gazebo>
+  <gazebo reference="chassis">
+    <material>Gazebo/Blue</material>
+  </gazebo>
+
+  <!-- ========== 差速驱动插件 ========== -->
+  <gazebo>
+    <plugin name="diff_drive_controller" filename="libgazebo_ros_diff_drive.so">
+      <rosDebugLevel>Info</rosDebugLevel>
+      <updateRate>30</updateRate>
+      <leftJoint>left_wheel_joint</leftJoint>
+      <rightJoint>right_wheel_joint</rightJoint>
+      <wheelSeparation>${wheel_sep}</wheelSeparation>
+      <wheelDiameter>${wheel_radius*2}</wheelDiameter>
+      <torque>5</torque>
+      <commandTopic>my_car/cmd_vel</commandTopic>
+      <odometryTopic>my_car/odom</odometryTopic>
+      <odometryFrame>odom</odometryFrame>
+      <robotBaseFrame>base_link</robotBaseFrame>
+      <publishWheelTF>false</publishWheelTF>
+      <publishWheelJointState>true</publishWheelJointState>
+      <publishTf>1</publishTf>
+      <legacyMode>false</legacyMode>
+    </plugin>
+  </gazebo>
+
+  <!-- ========== 摄像头插件 ========== -->
+  <gazebo reference="camera_link">
+    <sensor type="camera" name="front_camera">
+      <update_rate>30</update_rate>
+      <camera name="head">
+        <horizontal_fov>1.047</horizontal_fov>
+        <image>
+          <width>1280</width>
+          <height>720</height>
+          <format>R8G8B8</format>
+        </image>
+        <clip>
+          <near>0.05</near>
+          <far>100</far>
+        </clip>
+      </camera>
+      <plugin name="camera_controller" filename="libgazebo_ros_camera.so">
+        <alwaysOn>true</alwaysOn>
+        <updateRate>30</updateRate>
+        <cameraName>car_cam</cameraName>
+        <imageTopicName>image_raw</imageTopicName>
+        <cameraInfoTopicName>camera_info</cameraInfoTopicName>
+        <frameName>camera_link</frameName>
+      </plugin>
+    </sensor>
+  </gazebo>
+
+</robot>

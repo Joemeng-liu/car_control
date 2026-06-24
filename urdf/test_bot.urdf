@@ -1,0 +1,53 @@
+<?xml version="1.0"?>
+<robot name="test_bot">
+  <link name="base_link"/>
+  <link name="chassis">
+    <visual><geometry><box size="0.3 0.2 0.06"/></geometry></visual>
+  </link>
+  <joint name="chassis_joint" type="fixed">
+    <parent link="base_link"/><child link="chassis"/>
+    <origin xyz="0 0 0.03"/>
+  </joint>
+
+  <!-- 只保留一个驱动轮和一个万向轮，简化测试 -->
+  <link name="left_wheel">
+    <visual><geometry><cylinder radius="0.05" length="0.04"/></geometry></visual>
+  </link>
+  <joint name="left_wheel_joint" type="continuous">
+    <parent link="chassis"/><child link="left_wheel"/>
+    <origin xyz="-0.13 0.094 -0.03" rpy="0 1.57 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="right_wheel">
+    <visual><geometry><cylinder radius="0.05" length="0.04"/></geometry></visual>
+  </link>
+  <joint name="right_wheel_joint" type="continuous">
+    <parent link="chassis"/><child link="right_wheel"/>
+    <origin xyz="-0.13 -0.094 -0.03" rpy="0 1.57 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="caster">
+    <visual><geometry><sphere radius="0.025"/></geometry></visual>
+  </link>
+  <joint name="caster_joint" type="fixed">
+    <parent link="chassis"/><child link="caster"/>
+    <origin xyz="0.14 0 -0.005"/>
+  </joint>
+
+  <!-- ★ 最关键：差速驱动插件 -->
+  <gazebo>
+    <plugin name="diff_drive_controller" filename="libgazebo_ros_diff_drive.so">
+      <leftJoint>left_wheel_joint</leftJoint>
+      <rightJoint>right_wheel_joint</rightJoint>
+      <wheelSeparation>0.18</wheelSeparation>
+      <wheelDiameter>0.1</wheelDiameter>
+      <commandTopic>cmd_vel</commandTopic>
+      <odometryTopic>odom</odometryTopic>
+      <odometryFrame>odom</odometryFrame>
+      <robotBaseFrame>base_link</robotBaseFrame>
+      <publishTf>1</publishTf>
+    </plugin>
+  </gazebo>
+</robot>
