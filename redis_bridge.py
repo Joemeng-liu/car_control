@@ -62,6 +62,7 @@ class RedisBridge:
         self.goal_lock = threading.Lock()
         self.goal_point = None
         self.start_car = True  # whether to start the car controller (can be disabled for testing)
+        self.base = [0.0, 0.0]  # fallback base; updated to first odom position on startup
         # subscribe both legacy and protocol goal topics
         rospy.Subscriber('/car/detect_target/point', Float32MultiArray, self._goal_point_cb)
 
@@ -193,7 +194,7 @@ class RedisBridge:
                 rospy.logerr('Failed to publish task_result: %s', e)
 
         # Movement commands interrupt each other (except target_searching)
-        moving_actions = ('set_velocity', 'point_move', 'move', 'rotate', 'fixed_circle')
+        moving_actions = ('set_velocity', 'point_move', 'move', 'rotate', 'fixed_circle', 'return_to_base')
 
         def clear_current_moving(taskid):
             with self.move_lock:
@@ -581,6 +582,8 @@ class RedisBridge:
             if base is None:
                 base = self.base
             try:
+                # stop LINEAR/ANGULAR so POSITION control loop can take over
+                self.controller.stop()
                 self.controller.set_goal_pose((base[0], base[1]), final_yaw=None)
             except Exception as e:
                 publish_result(False, 'controller error: %s' % e)
@@ -592,11 +595,16 @@ class RedisBridge:
                 if cancel_event is not None and cancel_event.is_set():
                     publish_result(False, 'cancelled')
                     try:
+                        self.controller.stop()
+                    except Exception:
+                        pass
+                    try:
                         clear_current_moving(task_id)
                     except Exception:
                         pass
                     break
-                if self.controller.goal_pose is None or self.controller.mode != 'POSITION':
+                # success only when navigation finished (goal cleared and controller stopped)
+                if self.controller.goal_pose is None and self.controller.mode == 'STOP':
                     publish_result(True, 'reached_base')
                     try:
                         clear_current_moving(task_id)
@@ -604,6 +612,16 @@ class RedisBridge:
                         pass
                     break
                 time.sleep(0.2)
+            else:
+                publish_result(False, 'timeout')
+                try:
+                    self.controller.stop()
+                except Exception:
+                    pass
+                try:
+                    clear_current_moving(task_id)
+                except Exception:
+                    pass
 
         else:
             rospy.logwarn('Unknown action: %s', action)
