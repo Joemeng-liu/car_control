@@ -25,7 +25,7 @@ from std_msgs.msg import Float32MultiArray
 from nav_msgs.msg import Odometry
 from collections import deque
 
-from script.car_move_contorl import CarController
+from car_move_contorl import CarController
 
 
 def now_iso():
@@ -165,7 +165,7 @@ class RedisBridge:
         status = {
             'state': state,
             'position': [x, y],
-            'heading': math.degrees(round(self.controller.yaw, 2)),
+            'heading': round(math.degrees(self.controller.yaw), 2),
             'velocity': [vx, vy],
             'is_moving': self.controller.mode in ('LINEAR', 'POSITION'),
             'is_parked': self.controller.mode == 'STOP',
